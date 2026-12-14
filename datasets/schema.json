@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jisr.local/schema/sign-record.json",
+  "title": "JISR sign record",
+  "description": "One sign entry with consent, license and validation metadata. Never store real names; signer identity must be a pseudonym.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "sign_id",
+    "gloss",
+    "arabic",
+    "region",
+    "duration_ms",
+    "frames",
+    "feature_dim",
+    "recording",
+    "signer",
+    "consent",
+    "license",
+    "annotators",
+    "validation",
+    "storage"
+  ],
+  "properties": {
+    "sign_id": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "gloss": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "arabic": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "region": { "type": "string", "pattern": "^[A-Z]{2}$" },
+    "variant_of": { "type": ["string", "null"] },
+    "duration_ms": { "type": "integer", "minimum": 100, "maximum": 60000 },
+    "frames": { "type": "integer", "minimum": 6, "maximum": 600 },
+    "feature_dim": { "const": 105 },
+    "recording": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lighting", "background", "distance", "device"],
+      "properties": {
+        "lighting": { "enum": ["bright", "normal", "dim", "mixed"] },
+        "background": { "enum": ["plain", "busy", "outdoor", "unknown"] },
+        "distance": { "enum": ["close", "normal", "far"] },
+        "device": { "type": "string", "maxLength": 80 },
+        "resolution": { "type": "string", "maxLength": 20 },
+        "camera_angle": { "enum": ["frontal", "slight", "side"] }
+      }
+    },
+    "signer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pseudonym", "is_deaf", "is_native_signer"],
+      "properties": {
+        "pseudonym": { "type": "string", "pattern": "^[a-z0-9_-]{2,32}$" },
+        "is_deaf": { "type": "boolean" },
+        "is_native_signer": { "type": "boolean" },
+        "age_band": { "enum": ["<18", "18-30", "31-50", "51-70", ">70", "unknown"] },
+        "handedness": { "enum": ["right", "left", "ambidextrous", "unknown"] }
+      }
+    },
+    "consent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "date", "scope", "revocable"],
+      "properties": {
+        "status": { "enum": ["granted", "withdrawn", "pending"] },
+        "date": { "type": "string", "format": "date" },
+        "scope": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["research", "model_training", "publication", "commercial"] }
+        },
+        "revocable": { "type": "boolean" },
+        "evidence_uri": { "type": ["string", "null"] }
+      }
+    },
+    "license": { "type": "string", "minLength": 2, "maxLength": 120 },
+    "annotators": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["pseudonym", "role"],
+        "properties": {
+          "pseudonym": { "type": "string" },
+          "role": { "enum": ["signer", "annotator", "reviewer", "interpreter"] }
+        }
+      }
+    },
+    "validation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["validated", "reviewer_count"],
+      "properties": {
+        "validated": { "type": "boolean" },
+        "reviewer_count": { "type": "integer", "minimum": 0 },
+        "disagreements": { "type": "array", "items": { "type": "string" } },
+        "notes": { "type": "string", "maxLength": 1000 }
+      }
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "uri", "owner"],
+      "properties": {
+        "kind": { "enum": ["local_only", "community_archive", "institution"] },
+        "uri": { "type": ["string", "null"] },
+        "owner": { "type": "string", "maxLength": 120 }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "validation": { "properties": { "validated": { "const": true } } } }
+      },
+      "then": {
+        "properties": { "validation": { "properties": { "reviewer_count": { "minimum": 2 } } } }
+      }
+    },
+    {
+      "if": {
+        "properties": { "consent": { "properties": { "status": { "const": "withdrawn" } } } }
+      },
+      "then": {
+        "properties": { "storage": { "properties": { "kind": { "const": "local_only" } } } }
+      }
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+# Free Python host for the جِسر API (https://render.com/docs/blueprint-spec).
+# Render gives one free web service; it sleeps when idle, so the first request
+# after a pause is slow. SQLite lives on the container disk and resets on each
+# deploy — sign templates should be exported before a redeploy.
+services:
+  - type: web
+    name: jisr-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: JISR_WEB_ORIGINS
+        sync: false
