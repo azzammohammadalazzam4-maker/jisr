@@ -56,7 +56,8 @@ export function StartGate({ onPick, onNavigate, initialRoom }: Props) {
   }, []);
 
   const base = share?.url ?? (typeof window !== "undefined" ? window.location.origin : "");
-  const link = room ? `${base}/?room=${room}` : base;
+  // Without the server there is no room, so there is no barcode to show.
+  const link = room ? `${base}/?room=${room}` : "";
 
   const qrSvg = useMemo(() => {
     if (!link) return "";
@@ -84,12 +85,16 @@ export function StartGate({ onPick, onNavigate, initialRoom }: Props) {
 
       <section className="gate-qr" aria-label="باركود الغرفة">
         <div className="qr-box" aria-hidden={!qrSvg}>
-          {qrSvg ? <div dangerouslySetInnerHTML={{ __html: qrSvg }} /> : <span className="qr-missing">لا باركود</span>}
+          {qrSvg ? (
+            <div dangerouslySetInnerHTML={{ __html: qrSvg }} />
+          ) : (
+            <span className="qr-missing">الباركود يحتاج الخادم</span>
+          )}
         </div>
         <div className="qr-text">
           <strong>باركود الربط {room ? `· غرفة ${room}` : ""}</strong>
           <p>صوّر هذا الباركود بالجوال ← يفتح نفس الغرفة ← يختار طرفه ← يبدأ الكلام.</p>
-          <code className="mono">{link || "—"}</code>
+          <code className="mono">{link || "الخادم غير متاح — لا غرفة"}</code>
           <div className="qr-actions">
             <button className="btn btn-small btn-ghost" type="button" onClick={newRoom}>
               غرفة جديدة
