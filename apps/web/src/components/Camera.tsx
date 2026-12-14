@@ -38,7 +38,26 @@ export function Camera({ active, onFrame, onStatus, label }: Props) {
     let cancelled = false;
     let timer = 0;
 
+    // While the page is hidden the camera is freed, so another program or tab
+    // can use it. Coming back asks for it again.
+    let releasedForHide = false;
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        if (!streamRef.current) return;
+        releasedForHide = true;
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+        readyRef.current = false;
+        setReady(false);
+      } else if (releasedForHide) {
+        releasedForHide = false;
+        setAttempt((value) => value + 1);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
     const stop = () => {
+      document.removeEventListener("visibilitychange", onVisibility);
       cancelAnimationFrame(rafRef.current);
       window.clearInterval(timer);
       streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -149,9 +168,14 @@ export function Camera({ active, onFrame, onStatus, label }: Props) {
           });
       } catch (err) {
         const insecure = !window.isSecureContext;
+        const busyCamera =
+          (err instanceof DOMException && err.name === "NotReadableError") ||
+          (err instanceof Error && /in use|not readable|Could not start/i.test(err.message));
         const message =
           insecure
             ? `المتصفح يمنع الكاميرا على هذا العنوان (${window.location.host}). افتح http://127.0.0.1:8000 على هذا الجهاز، أو في Chrome: chrome://flags → «Unsafely treat insecure origin as secure» → أضف ${window.location.origin}`
+            : busyCamera
+            ? "الكاميرا مستخدمة في برنامج آخر أو تبويب آخر. أغلق البرنامج أو التبويب ثم اضغط «أعِد المحاولة»."
             : err instanceof DOMException && err.name === "NotAllowedError"
             ? "تم رفض إذن الكاميرا. اسمح بالوصول من إعدادات المتصفح ثم أعد المحاولة."
             : err instanceof DOMException && err.name === "NotFoundError"

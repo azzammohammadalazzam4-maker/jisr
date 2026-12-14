@@ -5,6 +5,8 @@ import { api } from "../lib/api";
 import { connectRoom, type RoomLink } from "../lib/room";
 import { SignSegmenter } from "../lib/segmenter";
 import { buildSignSequence, type SequenceSegment } from "../lib/signSequence";
+import { localComposeItems } from "../lib/localCompose";
+import { loadLocalSigns, localTemplates, recognizeLocal, saveLocalSign } from "../lib/localSigns";
 import { recognitionSupported, speak, startListening, stopSpeaking, type MicState } from "../lib/speech";
 import { useSettings } from "../lib/settings";
 import type { FaceRead, Frame } from "../lib/vision";
@@ -109,24 +111,28 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
       setBusy(true);
       lastSegmentRef.current = frames;
       try {
-        const result = await api.recognize(frames, settings.maxDistance, 3);
-        if (result.unknown || result.matches.length === 0) {
+        // Works with the server, and on the public site without one.
+        const local = recognizeLocal(frames, settings.maxDistance);
+        const result = await api.recognize(frames, settings.maxDistance, 3).catch(() => null);
+        const apiBest = result && !result.unknown && result.matches.length > 0 ? result.matches[0] : null;
+        const label = apiBest?.arabic ?? local?.label ?? "";
+        if (!label) {
           setQuickLabel("");
+          const nothingSaved = loadLocalSigns().length === 0 && (!result || result.n_templates === 0);
           setNotice(
-            result.reason === "no_templates" || result.n_templates === 0
+            nothingSaved
               ? "لم تُسجَّل إشارة بعد. اكتب الكلمة تحت الكاميرا واضغط «احفظ هذه الحركة» مرة واحدة، فتظهر الكلمة عند تكرار الحركة."
               : "إشارة غير معروفة. أعدها بوضوح، أو احفظها باسم من تحت الكاميرا.",
           );
           return;
         }
-        const best = result.matches[0];
         setNotice(null);
-        setSignLine(best.arabic);
-        setSignLog((prev) => [...prev, best.arabic].slice(-8));
-        linkRef.current?.send(best.arabic);
-        if (settings.tts) void speak(best.arabic, settings.speechLang);
+        setSignLine(label);
+        setSignLog((prev) => [...prev, label].slice(-8));
+        linkRef.current?.send(label);
+        if (settings.tts) void speak(label, settings.speechLang);
       } catch {
-        setNotice("تعذّر الوصول إلى الخادم المحلي.");
+        setNotice("تعذّرت قراءة الحركة. أعد المحاولة.");
       } finally {
         busyRef.current = false;
         setBusy(false);
@@ -230,7 +236,14 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
       }
       setNotice(`حفظت «${label}». كرر الحركة نفسها فتظهر الكلمة.`);
     } catch {
-      setNotice("تعذّر حفظ الحركة. تأكد أن الخادم يعمل.");
+      // No server (the public site): keep the sign on this device.
+      saveLocalSign(label, frames, Math.round(frames.length * 66));
+      setSavedWord(label);
+      setQuickLabel("");
+      setSignLine(label);
+      setSignLog((prev) => [...prev, label].slice(-8));
+      linkRef.current?.send(label);
+      setNotice(`حفظت «${label}» على هذا الجهاز. كرر الحركة نفسها فتظهر الكلمة.`);
     } finally {
       setSaving(false);
     }
@@ -252,18 +265,19 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
       return;
     }
     let cancelled = false;
+    const play = (items: Parameters<typeof buildSignSequence>[0]) => {
+      if (cancelled) return;
+      const built = buildSignSequence(items, [...templates, ...localTemplates()]);
+      setAvatarFrames(built.frames);
+      setAvatarSegments(built.segments);
+      setAvatarMs(built.durationMs);
+      setAvatarPlaying(built.frames.length > 0);
+      setAvatarRestart((value) => value + 1);
+    };
     api
       .compose(heardText, "fingerspell", false)
-      .then((plan) => {
-        if (cancelled) return;
-        const built = buildSignSequence(plan.items, templates);
-        setAvatarFrames(built.frames);
-        setAvatarSegments(built.segments);
-        setAvatarMs(built.durationMs);
-        setAvatarPlaying(built.frames.length > 0);
-        setAvatarRestart((value) => value + 1);
-      })
-      .catch(() => undefined);
+      .then((plan) => play(plan.items))
+      .catch(() => play(localComposeItems(heardText)));
     return () => {
       cancelled = true;
     };
