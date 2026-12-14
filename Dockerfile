@@ -1,4 +1,4 @@
-# جِسر API + built web app in one image (for a free Python host such as Render).
+# جِسر API + built web app in one image (Render free, or a Hugging Face Docker Space).
 FROM node:20-slim AS web
 WORKDIR /src
 RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
@@ -18,5 +18,7 @@ COPY backend backend
 COPY ai ai
 COPY --from=web /src/apps/web/dist apps/web/dist
 ENV JISR_HOST=0.0.0.0
-EXPOSE 8000
-CMD ["python", "-m", "uvicorn", "app.main:app", "--app-dir", "backend", "--host", "0.0.0.0", "--port", "8000"]
+# 7860 is the port a Hugging Face Space routes to; hosts that set PORT win.
+ENV PORT=7860
+EXPOSE 7860
+CMD ["sh", "-c", "python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port ${PORT:-7860}"]
