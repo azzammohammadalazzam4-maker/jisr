@@ -169,6 +169,16 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
     if (settings.tts) void speak(clean, settings.speechLang);
   };
 
+  // The hearing side writes on its own device: the deaf device shows it big.
+  const sendHearingText = (value: string) => {
+    const clean = value.trim();
+    if (!clean) return;
+    setSpeechLine(clean);
+    setSpeechLog((prev) => [...prev, clean].slice(-8));
+    linkRef.current?.send(clean);
+    setTyping("");
+  };
+
   const stopMic = () => {
     stopMicRef.current?.();
     stopMicRef.current = null;
@@ -295,8 +305,8 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
           <h1>{mode === "deaf" ? "أنا أصمّ" : "أتكلم بلغة الصم"}</h1>
           <p className="sub">
             {mode === "deaf"
-              ? "الكاميرا صغيرة على الجانب. كلام الشخص السامع يظهر كبيراً، والتحت منه مجسّم يؤدي الإشارة."
-              : "أشِر أو دع الطرف الآخر يشير. الجواب يظهر مكتوباً بخط كبير."}
+              ? "الكاميرا صغيرة على الجانب. كلام الطرف الآخر يظهر كبيراً هنا، والمجسّم يؤدي الإشارة. اكتب ما تريد قوله في الأسفل."
+              : "اكتب ما تريد قوله في الأسفل، أو تكلّم بالمايك. وما يكتبه الطرف الآخر يظهر كبيراً هنا."}
           </p>
           {note && <p className="room-pill is-ok">{note}</p>}
           {linked && (
@@ -360,8 +370,8 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
                 onKeyDown={(event) => {
                   if (event.key === "Enter") addSpeech(typing);
                 }}
-                placeholder="اكتب كلام الشخص السامع…"
-                aria-label="كلام الشخص السامع"
+                placeholder="اكتب ما تريد قوله…"
+                aria-label="اكتب ما تريد قوله"
               />
               <button className="btn btn-small btn-primary" type="button" onClick={() => addSpeech(typing)}>
                 إضافة
@@ -391,6 +401,22 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
             </div>
           ) : (
             <div className="mode-controls">
+              <input
+                value={typing}
+                onChange={(event) => setTyping(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") sendHearingText(typing);
+                }}
+                placeholder="اكتب ما تريد قوله…"
+                aria-label="اكتب ما تريد قوله"
+              />
+              <button
+                className="btn btn-small btn-primary"
+                type="button"
+                onClick={() => sendHearingText(typing)}
+              >
+                أرسل
+              </button>
               <button
                 className="btn btn-small btn-primary"
                 type="button"
@@ -419,7 +445,7 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
               <p>{signLog.length ? signLog.join(" · ") : "—"}</p>
             </div>
             <div>
-              <small>كلام الشخص السامع</small>
+              <small>{mode === "deaf" ? "كلام الشخص السامع" : "رسائلي"}</small>
               <p>{speechLog.length ? speechLog.join(" · ") : "—"}</p>
             </div>
           </div>
