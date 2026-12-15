@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import qrcode from "qrcode-generator";
 import { api } from "../lib/api";
 import { usesRelay } from "../lib/room";
-import { findWaiting, publishWaiting, watchLobby } from "../lib/relayRoom";
+import { clearWaiting, findWaiting, newLobbyId, publishWaiting, watchLobby } from "../lib/relayRoom";
 import type { ShareInfo } from "../lib/types";
 import type { Mode } from "./ModeScreen";
 
@@ -39,22 +39,38 @@ export function StartGate({ onPick, onNavigate, initialRoom }: Props) {
   const [share, setShare] = useState<ShareInfo | null>(null);
   const [room, setRoom] = useState((initialRoom ?? "").toUpperCase());
   const [joining, setJoining] = useState<Mode | null>(null);
+  // This device's lobby id: its own note never moves it to the other side.
+  const selfId = useRef(newLobbyId()).current;
 
-  // No barcode: stay in the lobby and enter the other device's room on the free
-  // side the moment it picks a side, whichever device opened first.
+  const autoNote = (hitMode: Mode, mine: Mode) =>
+    `الطرف الآخر اختار «${hitMode === "deaf" ? "أنا أصمّ" : "أتكلّم بلغة الصم"}»، فدخلتَ تلقائياً كـ${mine === "deaf" ? "أصمّ" : "سامع"}.`;
+
+  // Stay in the lobby and enter the other device's room on the free side the
+  // moment it picks a side, whichever device opened first.
   useEffect(() => {
-    if (initialRoom || !usesRelay() || !room) return;
-    return watchLobby(null, room, (hitRoom, hitMode) => {
-      const mine: Mode = hitMode === "deaf" ? "hearing" : "deaf";
-      onPick(
-        mine,
-        hitRoom,
-        `الطرف الآخر اختار «${hitMode === "deaf" ? "أنا أصمّ" : "أتكلّم بلغة الصم"}»، فدخلتَ تلقائياً كـ${mine === "deaf" ? "أصمّ" : "سامع"}.`,
+    if (!usesRelay()) return;
+    if (initialRoom) {
+      // Scanned the barcode: listen to this room only. When the other device
+      // presses its side, this device opens the other side by itself.
+      const scanRoom = initialRoom.toUpperCase();
+      return watchLobby(
+        selfId,
+        (_hitRoom, hitMode) => {
+          const mine: Mode = hitMode === "deaf" ? "hearing" : "deaf";
+          onPick(mine, scanRoom, autoNote(hitMode, mine));
+        },
+        scanRoom,
       );
+    }
+    if (!room) return;
+    return watchLobby(selfId, (hitRoom, hitMode) => {
+      const mine: Mode = hitMode === "deaf" ? "hearing" : "deaf";
+      void clearWaiting(hitRoom);
+      onPick(mine, hitRoom, autoNote(hitMode, mine));
     });
     // onPick is stable enough; the room is set once
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialRoom, room]);
+  }, [initialRoom, room, selfId]);
 
   useEffect(() => {
     api
@@ -90,21 +106,33 @@ export function StartGate({ onPick, onNavigate, initialRoom }: Props) {
    */
   const pickSide = async (mode: Mode) => {
     if (joining) return;
-    if (initialRoom || !usesRelay() || !room) {
-      onPick(mode, room);
+    let code = room;
+    if (usesRelay() && !code) {
+      // The button must never wait for the room code to be made.
+      code = localCode();
+      setRoom(code);
+    }
+    if (!usesRelay() || !code) {
+      onPick(mode, code);
+      return;
+    }
+    if (initialRoom) {
+      // This device scanned the barcode: tell the other device which side was
+      // taken, so it opens the other side by itself.
+      void publishWaiting(code, mode, selfId);
+      onPick(mode, code);
       return;
     }
     setJoining(mode);
-    let code = room;
     let note: string | undefined;
     try {
-      const partner = await findWaiting(mode, room);
+      const partner = await findWaiting(mode, code);
       if (partner) {
         code = partner.room;
         note = "دخلت مع الطرف الآخر الذي ينتظر. اكتبا مباشرة.";
       } else {
         // In the background: the button opens the screen at once.
-        void publishWaiting(room, mode);
+        void publishWaiting(code, mode, selfId);
       }
     } catch {
       /* the lobby is a shortcut only: the barcode still works */

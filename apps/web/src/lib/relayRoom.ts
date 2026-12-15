@@ -33,7 +33,12 @@ function randomId(length: number): string {
 const LOBBY = "jisr/v1/lobby";
 const LOBBY_TTL = 60000;
 
-type LobbyNote = { mode?: string; ts?: number };
+type LobbyNote = { mode?: string; ts?: number; id?: string };
+
+/** A random id for one device, so it never reacts to its own lobby note. */
+export function newLobbyId(): string {
+  return randomId(10);
+}
 
 function connectAny(timeoutPerBroker = 4000): Promise<mqtt.MqttClient> {
   return new Promise((resolve, reject) => {
@@ -116,12 +121,12 @@ export async function clearWaiting(room: string): Promise<void> {
 }
 
 /** Leave a note for 60 s: "I chose this side and my room is this one". */
-export async function publishWaiting(room: string, mode: Mode): Promise<void> {
+export async function publishWaiting(room: string, mode: Mode, id = ""): Promise<void> {
   let client: mqtt.MqttClient | null = null;
   try {
     client = await connectAny();
     const topic = `${LOBBY}/${room.toUpperCase()}`;
-    const body = JSON.stringify({ mode, ts: Date.now() });
+    const body = JSON.stringify({ mode, ts: Date.now(), id });
     await new Promise<void>((resolve) => {
       const timer = window.setTimeout(resolve, 1500);
       client?.publish(topic, body, { qos: 0, retain: true }, () => {
@@ -214,18 +219,20 @@ export async function findWaiting(
 }
 
 /**
- * Stay in the lobby and call `onHit` as soon as another device picks a side,
- * no matter which device opened the site first. Returns a stop function.
+ * Stay in the lobby and call `onHit` as soon as another device picks a side.
+ * Notes published by this device itself (`selfId`) are ignored. Pass
+ * `onlyRoom` to listen to one room only (the room from the scanned barcode).
+ * Returns a stop function.
  */
 export function watchLobby(
-  avoid: Mode | null,
-  ownRoom: string,
+  selfId: string,
   onHit: (room: string, mode: Mode) => void,
+  onlyRoom?: string,
 ): () => void {
   let client: mqtt.MqttClient | null = null;
   let closed = false;
   let found = false;
-  const mine = ownRoom.toUpperCase();
+  const want = (onlyRoom ?? "").toUpperCase();
   const onMessage = (topic: string, payload: { toString: () => string }) => {
     if (closed || found) return;
     const txt = payload.toString();
@@ -237,9 +244,10 @@ export function watchLobby(
       return;
     }
     const room = topic.slice(LOBBY.length + 1).toUpperCase();
-    if (!room || room === mine) return;
+    if (!room) return;
+    if (want && room !== want) return;
+    if (note.id && note.id === selfId) return;
     if (note.mode !== "deaf" && note.mode !== "hearing") return;
-    if (avoid && note.mode === avoid) return;
     if (typeof note.ts !== "number" || Date.now() - note.ts > LOBBY_TTL) return;
     found = true;
     client?.removeListener("message", onMessage);

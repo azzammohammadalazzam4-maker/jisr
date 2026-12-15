@@ -8,10 +8,11 @@ export type Settings = {
   signerName: string;
 };
 
-const KEY = "jisr.settings.v1";
+// v2: the default acceptance threshold was raised for real camera movement.
+const KEY = "jisr.settings.v2";
 
 export const DEFAULT_SETTINGS: Settings = {
-  maxDistance: 0.3,
+  maxDistance: 0.65,
   energy: 0.006,
   tts: true,
   speechLang: "ar-JO",

@@ -48,7 +48,11 @@ export function loadLocalSigns(): LocalSign[] {
 
 export function saveLocalSign(label: string, frames: number[][], durationMs: number): LocalSign {
   const clean = label.trim();
-  const signs = read().filter((item) => item.label !== clean);
+  const all = read();
+  // Keep up to 3 samples per word: the same sign done a little differently
+  // still matches one of them.
+  const same = all.filter((item) => item.label === clean).slice(-2);
+  const rest = all.filter((item) => item.label !== clean);
   const sign: LocalSign = {
     id: `${Date.now()}`,
     label: clean,
@@ -56,7 +60,7 @@ export function saveLocalSign(label: string, frames: number[][], durationMs: num
     durationMs,
     createdAt: new Date().toISOString(),
   };
-  write([...signs, sign]);
+  write([...rest, ...same, sign]);
   return sign;
 }
 
@@ -128,22 +132,70 @@ function dtw(a: number[][], b: number[][]): number {
   return total / (n + m);
 }
 
+/** Drop still frames at the start and end: they only add timing noise. */
+function trimStill(sequence: number[][]): number[][] {
+  if (sequence.length < 5) return sequence;
+  const move = (a: number[], b: number[]) => {
+    let sum = 0;
+    let count = 0;
+    for (let i = 18; i < 102 && i < a.length; i += 1) {
+      sum += Math.abs(a[i] - b[i]);
+      count += 1;
+    }
+    return count ? sum / count : 0;
+  };
+  const eps = 0.002;
+  let lo = 1;
+  let hi = sequence.length - 2;
+  while (lo < sequence.length - 2 && move(sequence[lo - 1], sequence[lo]) < eps) lo += 1;
+  while (hi > lo && move(sequence[hi], sequence[hi + 1]) < eps) hi -= 1;
+  const out = sequence.slice(Math.max(0, lo - 1), Math.min(sequence.length, hi + 2));
+  return out.length >= 2 ? out : sequence;
+}
+
+/** Light 3-frame smoothing: camera landmarks shake a little every frame. */
+function smooth(sequence: number[][]): number[][] {
+  const n = sequence.length;
+  if (n < 3) return sequence;
+  const out: number[][] = [];
+  for (let i = 0; i < n; i += 1) {
+    const a = sequence[Math.max(0, i - 1)];
+    const b = sequence[i];
+    const c = sequence[Math.min(n - 1, i + 1)];
+    const row: number[] = new Array<number>(b.length);
+    for (let d = 0; d < b.length; d += 1) row[d] = (a[d] + b[d] + c[d]) / 3;
+    out.push(row);
+  }
+  return out;
+}
+
+function prepare(sequence: number[][]): number[][] {
+  return smooth(resample(trimStill(sequence)));
+}
+
 export function recognizeLocal(frames: number[][], maxDistance: number): LocalMatch | null {
   const signs = read();
   if (!signs.length || frames.length < 2) return null;
-  const query = resample(frames);
-  let best: LocalMatch | null = null;
+  const query = prepare(frames);
+  // Best distance for each word (a word may have several saved samples).
+  const bestByLabel = new Map<string, number>();
   for (const sign of signs) {
-    const distance = dtw(query, resample(sign.frames));
+    const distance = dtw(query, prepare(sign.frames));
     if (!Number.isFinite(distance)) continue;
+    const prev = bestByLabel.get(sign.label);
+    if (prev === undefined || distance < prev) bestByLabel.set(sign.label, distance);
+  }
+  let best: LocalMatch | null = null;
+  for (const [label, distance] of bestByLabel) {
     if (!best || distance < best.distance) {
       best = {
-        label: sign.label,
+        label,
         distance,
-        confidence: Math.max(0, Math.min(1, 1 - distance / (maxDistance || 0.3))),
+        confidence: Math.max(0, Math.min(1, 1 - distance / (maxDistance || 0.65))),
       };
     }
   }
   if (!best) return null;
-  return best.distance <= maxDistance ? best : null;
+  // The on-device matcher must accept a clear repeat of the same motion.
+  return best.distance <= Math.max(maxDistance, 0.55) ? best : null;
 }

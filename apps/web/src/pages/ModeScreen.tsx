@@ -614,7 +614,7 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
             <input
               type="range"
               min={0.1}
-              max={0.8}
+              max={1.5}
               step={0.01}
               value={settings.maxDistance}
               onChange={(event) => updateSettings({ maxDistance: Number(event.target.value) })}
