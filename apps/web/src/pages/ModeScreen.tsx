@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera } from "../components/Camera";
 import { HumanoidAvatar } from "../components/HumanoidAvatar";
 import { api } from "../lib/api";
-import { connectRoom, type RoomLink } from "../lib/room";
+import { connectRoom, usesRelay, type RoomLink } from "../lib/room";
+import { clearWaiting } from "../lib/relayRoom";
 import { SignSegmenter } from "../lib/segmenter";
 import { buildSignSequence, type SequenceSegment } from "../lib/signSequence";
 import { localComposeItems } from "../lib/localCompose";
@@ -76,6 +77,7 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
   const busyRef = useRef(false);
   const stopMicRef = useRef<(() => void) | null>(null);
   const linkRef = useRef<RoomLink | null>(null);
+  const clearedRef = useRef(false);
   const lastSegmentRef = useRef<number[][] | null>(null);
 
   useEffect(() => {
@@ -94,6 +96,14 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
       linkRef.current = null;
     };
   }, [room, mode]);
+
+  // Once the two devices are in the room, no new device should be pulled in
+  // by a leftover waiting note.
+  useEffect(() => {
+    if (!room || members < 2 || clearedRef.current || !usesRelay()) return;
+    clearedRef.current = true;
+    void clearWaiting(room);
+  }, [room, members]);
 
   useEffect(() => {
     segmenterRef.current = new SignSegmenter({ threshold: settings.energy });

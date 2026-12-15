@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./lib/api";
 import { connectRoom, usesRelay } from "./lib/room";
+import { clearWaiting } from "./lib/relayRoom";
 import type { Health, Stats } from "./lib/types";
 import { Home } from "./pages/Home";
 import { LiveConversation } from "./pages/LiveConversation";
@@ -93,6 +94,7 @@ export default function App() {
       );
       setRoom(linkedRoom);
       setPage(mine);
+      void clearWaiting(linkedRoom);
       link.close();
     });
     return () => link.close();

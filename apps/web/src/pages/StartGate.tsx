@@ -114,7 +114,8 @@ export function StartGate({ onPick, onNavigate, initialRoom }: Props) {
         code = partner.room;
         note = "دخلت مع الطرف الآخر الذي ينتظر. اكتبا مباشرة.";
       } else {
-        await publishWaiting(room, mode);
+        // In the background: the button opens the screen at once.
+        void publishWaiting(room, mode);
       }
     } catch {
       /* the lobby is a shortcut only: the barcode still works */

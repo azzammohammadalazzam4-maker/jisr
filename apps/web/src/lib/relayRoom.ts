@@ -35,7 +35,7 @@ const LOBBY_TTL = 60000;
 
 type LobbyNote = { mode?: string; ts?: number };
 
-function connectAny(timeoutPerBroker = 5000): Promise<mqtt.MqttClient> {
+function connectAny(timeoutPerBroker = 4000): Promise<mqtt.MqttClient> {
   return new Promise((resolve, reject) => {
     let index = 0;
     const tryNext = () => {
@@ -87,6 +87,32 @@ function connectAny(timeoutPerBroker = 5000): Promise<mqtt.MqttClient> {
     };
     tryNext();
   });
+}
+
+/** Remove the waiting note of a room, e.g. once the two devices paired. */
+export async function clearWaiting(room: string): Promise<void> {
+  let client: mqtt.MqttClient | null = null;
+  try {
+    client = await connectAny();
+    const topic = `${LOBBY}/${room.toUpperCase()}`;
+    await new Promise<void>((resolve) => {
+      const timer = window.setTimeout(resolve, 1200);
+      client?.publish(topic, "", { qos: 0, retain: true }, () => {
+        window.clearTimeout(timer);
+        resolve();
+      });
+    });
+  } catch {
+    /* nothing to clear */
+  } finally {
+    window.setTimeout(() => {
+      try {
+        client?.end(true);
+      } catch {
+        /* ignore */
+      }
+    }, 300);
+  }
 }
 
 /** Leave a note for 60 s: "I chose this side and my room is this one". */
@@ -157,7 +183,7 @@ export async function findWaiting(
         client?.removeListener("message", onMessage);
         resolve(best);
       };
-      window.setTimeout(finish, 2200);
+      window.setTimeout(finish, 1600);
       client?.on("message", onMessage);
       client?.subscribe(`${LOBBY}/+`, { qos: 0 }, () => {
         /* retained notes arrive right after subscribing */
@@ -203,6 +229,8 @@ export function connectRelay(
   let retry: number | undefined;
   let beat: number | undefined;
   let sweep: number | undefined;
+  // Text typed before the link is open waits here and goes out right after.
+  const pending: string[] = [];
 
   const presence = () => {
     const now = Date.now();
@@ -247,6 +275,10 @@ export function connectRelay(
       c.subscribe([`${base}/#`], { qos: 0 });
       if (myRole !== "guest") announce();
       publish("m", { t: "hello", id: myId });
+      while (pending.length > 0) {
+        const text = pending.shift();
+        if (text) sendText(text);
+      }
       beat = window.setInterval(() => {
         if (myRole !== "guest") announce();
       }, BEAT_MS);
@@ -321,8 +353,12 @@ export function connectRelay(
   return {
     send(text) {
       const clean = text.trim();
-      if (!clean || !client?.connected) return false;
+      if (!clean) return false;
       lastText = clean;
+      if (!client?.connected) {
+        pending.push(clean);
+        return true;
+      }
       sendText(clean);
       return true;
     },

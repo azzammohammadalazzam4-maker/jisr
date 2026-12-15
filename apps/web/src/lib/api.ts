@@ -14,7 +14,16 @@ import type {
  * On GitHub Pages set VITE_API_BASE to the backend URL at build time. */
 export const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/+$/, "");
 
+/**
+ * The static site on GitHub Pages has no server. Skip every server call there
+ * so the browser console stays free of failed requests; the callers already
+ * fall back to the on-device path.
+ */
+const HOST = typeof window !== "undefined" ? window.location.hostname : "";
+export const NO_SERVER = !API_BASE && /(^|\.)github\.io$/i.test(HOST);
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (NO_SERVER) throw new Error("static site: no server");
   const res = await fetch(`${API_BASE}${path}`, {
     headers: { "Content-Type": "application/json" },
     ...init,
