@@ -37,6 +37,7 @@ let lastHandTs = 0;
 let lastPoseTs = 0;
 let lastFaceTs = 0;
 let lastFace: FaceRead | null = null;
+let lastPose: Point[] | null = null;
 let loading: Promise<void> | null = null;
 
 async function withFallback<T>(make: (delegate: "GPU" | "CPU") => Promise<T>): Promise<T> {
@@ -74,9 +75,9 @@ export function loadVision(): Promise<void> {
           },
           runningMode: "VIDEO",
           numHands: 2,
-          minHandDetectionConfidence: 0.4,
-          minHandPresenceConfidence: 0.4,
-          minTrackingConfidence: 0.4,
+          minHandDetectionConfidence: 0.3,
+          minHandPresenceConfidence: 0.3,
+          minTrackingConfidence: 0.35,
         }),
       )
         .then((model) => {
@@ -224,14 +225,20 @@ export function detect(video: HTMLVideoElement, ts: number): Frame | null {
 
   // Every model gets a stamp that only grows: a stamp that goes back breaks
   // the landmark graph until the page reloads.
+  //
+  // The hand model runs on every frame so the skeleton sticks to the moving
+  // hand. The heavier body and face models run less often and reuse their
+  // last result, which keeps the preview smooth on phones too.
   const handTs = Math.max(ts, lastHandTs + 1);
   lastHandTs = handTs;
   const handResult = handLandmarker.detectForVideo(video, handTs);
-  let poseResult: { landmarks?: Point[][] } = {};
-  if (poseLandmarker) {
+  let pose: Point[] | null = lastPose;
+  if (poseLandmarker && ts - lastPoseTs > 110) {
     const poseTs = Math.max(ts, lastPoseTs + 1);
-    poseResult = poseLandmarker.detectForVideo(video, poseTs);
+    const poseResult = poseLandmarker.detectForVideo(video, poseTs);
     lastPoseTs = poseTs;
+    pose = (poseResult.landmarks?.[0] ?? null) as Point[] | null;
+    lastPose = pose;
   }
 
   const hands: HandResult[] = (handResult.landmarks ?? []).map((points, i) => {
@@ -242,11 +249,9 @@ export function detect(video: HTMLVideoElement, ts: number): Frame | null {
     };
   });
 
-  const pose = (poseResult.landmarks?.[0] ?? null) as Point[] | null;
-
   // The face model is the heaviest one: run it a few times a second only.
   // A failure here must never stop the capture loop.
-  if (faceLandmarker && ts - lastFaceTs > 220) {
+  if (faceLandmarker && ts - lastFaceTs > 380) {
     const faceTs = Math.max(ts, lastFaceTs + 1);
     lastFaceTs = faceTs;
     try {

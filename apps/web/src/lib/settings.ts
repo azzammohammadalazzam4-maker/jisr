@@ -12,7 +12,7 @@ export type Settings = {
 const KEY = "jisr.settings.v2";
 
 export const DEFAULT_SETTINGS: Settings = {
-  maxDistance: 0.65,
+  maxDistance: 0.7,
   energy: 0.006,
   tts: true,
   speechLang: "ar-JO",

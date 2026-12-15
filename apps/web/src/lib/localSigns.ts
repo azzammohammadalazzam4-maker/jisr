@@ -173,14 +173,34 @@ function prepare(sequence: number[][]): number[][] {
   return smooth(resample(trimStill(sequence)));
 }
 
+/** Swap the left and right hand slots of every frame. */
+function swapHands(sequence: number[][]): number[][] {
+  return sequence.map((frame) => {
+    const row = frame.slice();
+    for (let i = 0; i < 42; i += 1) {
+      const left = 18 + i;
+      const right = 60 + i;
+      row[left] = frame[right];
+      row[right] = frame[left];
+    }
+    row[103] = frame[104];
+    row[104] = frame[103];
+    return row;
+  });
+}
+
 export function recognizeLocal(frames: number[][], maxDistance: number): LocalMatch | null {
   const signs = read();
   if (!signs.length || frames.length < 2) return null;
   const query = prepare(frames);
+  // The camera can name a hand Left on one frame and Right on the next: try
+  // the swapped slots too and take the closer one.
+  const swapped = prepare(swapHands(frames));
   // Best distance for each word (a word may have several saved samples).
   const bestByLabel = new Map<string, number>();
   for (const sign of signs) {
-    const distance = dtw(query, prepare(sign.frames));
+    const template = prepare(sign.frames);
+    const distance = Math.min(dtw(query, template), dtw(swapped, template));
     if (!Number.isFinite(distance)) continue;
     const prev = bestByLabel.get(sign.label);
     if (prev === undefined || distance < prev) bestByLabel.set(sign.label, distance);
@@ -197,5 +217,5 @@ export function recognizeLocal(frames: number[][], maxDistance: number): LocalMa
   }
   if (!best) return null;
   // The on-device matcher must accept a clear repeat of the same motion.
-  return best.distance <= Math.max(maxDistance, 0.55) ? best : null;
+  return best.distance <= Math.max(maxDistance, 0.65) ? best : null;
 }

@@ -218,7 +218,21 @@ export function makeFrame(shape: HandShape, options: FrameOptions = {}): number[
     pose[6],
     1.4,
   );
-  const left = handPoints(RELAXED_HAND.curls, 2, 158, pose[5], 1.3);
+
+  // The supporting (left) hand moves with the signing hand, the way a person
+  // gestures with both hands while explaining.
+  const lift = 0.62 + raise * 0.2 + Math.sin(phase * 0.7) * 0.04;
+  const leftWrist = {
+    x: pose[5].x - lift * 0.42 + Math.sin(phase * 0.9) * 0.025,
+    y: pose[5].y - lift + Math.cos(phase * 0.8) * 0.03,
+  };
+  pose[5] = leftWrist;
+  pose[3] = {
+    x: pose[1].x + (leftWrist.x - pose[1].x) * 0.5 + 0.08,
+    y: pose[1].y + (leftWrist.y - pose[1].y) * 0.55 + 0.12,
+  };
+  const leftCurls = blendCurves(shape.curls, RELAXED_HAND.curls, 0.45);
+  const left = handPoints(leftCurls, 3, -(shape.rotate ?? 0) - 24, leftWrist, 1.25);
 
   const out = new Array<number>(FEATURE_DIM).fill(0);
   writePoints(out, 0, pose);
@@ -233,6 +247,33 @@ export function makeFrame(shape: HandShape, options: FrameOptions = {}): number[
 /** Neutral idle frame (also used by the avatar when nothing is playing). */
 export function neutralFrame(): number[] {
   return makeFrame(RELAXED_HAND, { phase: 0 });
+}
+
+/**
+ * Calm standing frame: both hands down, breathing and swaying a little.
+ * The avatar uses it when it is not signing, so the figure looks alive.
+ */
+export function idleFrame(time = 0): number[] {
+  const pose = neutralPose();
+  const breath = Math.sin(time * 1.5) * 0.006;
+  const sway = Math.sin(time * 0.7) * 0.01;
+  pose[0] = { x: sway * 0.6, y: pose[0].y + breath * 0.4 };
+  pose[1] = { x: pose[1].x + breath, y: pose[1].y + sway * 0.2 };
+  pose[2] = { x: pose[2].x - breath, y: pose[2].y - sway * 0.2 };
+  pose[3] = { x: 0.62 + sway * 0.5, y: 0.52 + breath };
+  pose[4] = { x: -0.62 + sway * 0.5, y: 0.52 - breath };
+  pose[5] = { x: 0.58 + sway, y: 1.0 + breath };
+  pose[6] = { x: -0.58 + sway, y: 1.0 + breath };
+  const left = handPoints(RELAXED_HAND.curls, 1, 170 + Math.sin(time * 0.9) * 3, pose[5], 1.25);
+  const right = handPoints(RELAXED_HAND.curls, 1, -170 - Math.sin(time * 0.9) * 3, pose[6], 1.25);
+  const out = new Array<number>(FEATURE_DIM).fill(0);
+  writePoints(out, 0, pose);
+  writePoints(out, 18, left);
+  writePoints(out, 60, right);
+  out[102] = 1;
+  out[103] = 1;
+  out[104] = 1;
+  return out;
 }
 
 /**

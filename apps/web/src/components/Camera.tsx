@@ -85,11 +85,19 @@ export function Camera({ active, onFrame, onStatus, label }: Props) {
       const video = videoRef.current;
       const canvas = canvasRef.current;
       const now = performance.now();
-      if (video && canvas && readyRef.current && isVisionReady() && now - lastRun > 55) {
+      if (video && canvas && readyRef.current && isVisionReady() && now - lastRun > 38) {
         lastRun = now;
         const stamp = now > lastStamp ? now : lastStamp + 1;
         lastStamp = stamp;
         try {
+          // Keep the overlay canvas the same size as the video (camera can
+          // change the size after start), so the drawing sits on the hand.
+          if (video.videoWidth && video.videoHeight) {
+            if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+              canvas.width = video.videoWidth;
+              canvas.height = video.videoHeight;
+            }
+          }
           const frame = detect(video, stamp);
           if (frame) {
             drawOverlay(canvas, frame);

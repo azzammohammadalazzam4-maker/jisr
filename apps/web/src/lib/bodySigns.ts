@@ -507,6 +507,15 @@ function makeFrame(sign: BodySign, wrist: Point, sway: number, leftAnchor: Point
     leftWrist = { x: leftAnchor.x, y: leftAnchor.y + breath };
     pose[5] = leftWrist;
     pose[3] = elbowFor(leftWrist, pose[1], 1);
+  } else {
+    // The other hand stays alive: a relaxed, small lift and sway with the
+    // body while the signing hand works.
+    leftWrist = {
+      x: 0.48 + Math.sin(sway * 0.8) * 0.035,
+      y: 0.9 + Math.cos(sway * 0.6) * 0.04,
+    };
+    pose[5] = leftWrist;
+    pose[3] = elbowFor(leftWrist, pose[1], 1);
   }
 
   const out = new Array<number>(FEATURE_DIM).fill(0);
@@ -521,7 +530,7 @@ function makeFrame(sign: BodySign, wrist: Point, sway: number, leftAnchor: Point
   );
   const leftHand = leftAnchor
     ? handPoints(sign.curls, sign.spread ?? 0, -(sign.rotate ?? 0), { x: leftWrist.x, y: leftWrist.y - 0.02 }, 1.25)
-    : handPoints(RELAXED_HAND.curls, 2, 158, pose[5], 1.3);
+    : handPoints(RELAXED_HAND.curls, 2, 162 + Math.sin(sway * 0.5) * 4, leftWrist, 1.3);
 
   writePoints(out, 18, leftHand);
   writePoints(out, 60, rightHand);

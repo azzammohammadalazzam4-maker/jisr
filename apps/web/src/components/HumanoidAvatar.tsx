@@ -9,7 +9,7 @@
 
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
-import { neutralFrame, neutralPose } from "../lib/letters";
+import { RELAXED_HAND, handPoints, idleFrame, neutralPose } from "../lib/letters";
 
 export type AvatarAngle = "front" | "quarter" | "side";
 
@@ -295,6 +295,7 @@ export function HumanoidAvatar({
     const scleraGeo = new THREE.SphereGeometry(0.03, 16, 12);
     const irisGeo = new THREE.SphereGeometry(0.018, 14, 10);
     const glintGeo = new THREE.SphereGeometry(0.006, 8, 6);
+    const eyeParts: { mesh: THREE.Mesh; baseY: number }[] = [];
     for (const side of [1, -1]) {
       const sclera = new THREE.Mesh(scleraGeo, whiteMat);
       sclera.position.set(0.072 * side, 0.015, 0.158);
@@ -305,15 +306,18 @@ export function HumanoidAvatar({
       const glint = new THREE.Mesh(glintGeo, whiteMat);
       glint.position.set(0.072 * side + 0.006, 0.022, 0.178);
       head.add(sclera, iris, glint);
+      eyeParts.push({ mesh: sclera, baseY: 0.92 }, { mesh: iris, baseY: 1 }, { mesh: glint, baseY: 1 });
     }
 
     // Subtle cheek and chin shading gives the face more depth.
     const cheekGeo = new THREE.SphereGeometry(0.05, 14, 12);
+    const cheeks: THREE.Mesh[] = [];
     for (const side of [1, -1]) {
       const cheek = new THREE.Mesh(cheekGeo, skinDarkMat);
       cheek.position.set(0.088 * side, -0.03, 0.146);
       cheek.scale.set(1, 0.85, 0.55);
       head.add(cheek);
+      cheeks.push(cheek);
     }
     const chin = new THREE.Mesh(new THREE.SphereGeometry(0.062, 14, 12), skinMat);
     chin.position.set(0, -0.125, 0.13);
@@ -477,14 +481,14 @@ export function HumanoidAvatar({
 
       const elbL = toV(body[3], 0.20);
       const elbR = toV(body[4], 0.20);
-      const leftPresent = presence[1] > 0.5;
-      const rightPresent = presence[2] > 0.5;
-      const leftWrist = leftPresent
-        ? toV({ x: frame[18], y: frame[19] }, 0.42)
-        : toV(body[5], 0.40);
-      const rightWrist = rightPresent
-        ? toV({ x: frame[60], y: frame[61] }, 0.46)
-        : toV(body[6], 0.40);
+      const leftHas = presence[1] > 0.5;
+      const rightHas = presence[2] > 0.5;
+      // A hand the camera did not see still stays on the arm, relaxed at the
+      // wrist, instead of vanishing for a frame.
+      const leftRest = handPoints(RELAXED_HAND.curls, 1, 165, { x: body[5].x, y: body[5].y }, 1.25);
+      const rightRest = handPoints(RELAXED_HAND.curls, 1, -165, { x: body[6].x, y: body[6].y }, 1.25);
+      const leftWrist = toV(leftHas ? { x: frame[18], y: frame[19] } : body[5], 0.42);
+      const rightWrist = toV(rightHas ? { x: frame[60], y: frame[61] } : body[6], 0.46);
 
       placeSegment(upperL, lShoulder, elbL, 0.082);
       placeSegment(upperR, rShoulder, elbR, 0.082);
@@ -502,11 +506,11 @@ export function HumanoidAvatar({
       const leftPoints: { x: number; y: number }[] = [];
       const rightPoints: { x: number; y: number }[] = [];
       for (let i = 0; i < 21; i += 1) {
-        leftPoints.push({ x: frame[18 + i * 2], y: frame[19 + i * 2] });
-        rightPoints.push({ x: frame[60 + i * 2], y: frame[61 + i * 2] });
+        leftPoints.push(leftHas ? { x: frame[18 + i * 2], y: frame[19 + i * 2] } : leftRest[i]);
+        rightPoints.push(rightHas ? { x: frame[60 + i * 2], y: frame[61 + i * 2] } : rightRest[i]);
       }
-      applyHand(handL, leftPoints, leftPresent, 0.42, false);
-      applyHand(handR, rightPoints, rightPresent, 0.46, false);
+      applyHand(handL, leftPoints, true, 0.42, false);
+      applyHand(handR, rightPoints, true, 0.46, false);
     };
 
     // Camera framing: head to hips.
@@ -521,31 +525,101 @@ export function HumanoidAvatar({
 
     let raf = 0;
     let last = performance.now();
+    // Smoothed frame vector that the figure shows right now.
+    let current: number[] = idleFrame(0);
+    let previous: number[] | null = null;
+    let activity = 0;
+    let seeded = false;
+
+    const show = (target: number[], alpha: number) => {
+      if (!seeded) {
+        current = target.slice();
+        seeded = true;
+      } else {
+        const a = Math.min(1, Math.max(0.02, alpha));
+        for (let i = 0; i < current.length; i += 1) current[i] += (target[i] - current[i]) * a;
+      }
+      apply(current);
+    };
+
     const loop = (now: number) => {
-      const dt = Math.min(120, now - last);
+      const dt = Math.min(120, Math.max(1, now - last));
       last = now;
       const data = framesRef.current;
       const duration = durationRef.current;
+      const time = now / 1000;
 
+      let target: number[] | null = null;
+      let alpha = 1 - Math.exp(-dt / 60);
       if (data && data.length > 0) {
         if (playingRef.current) {
           clockRef.current += dt * speedRef.current;
           const progress = Math.min(1, clockRef.current / duration);
-          const index = Math.min(data.length - 1, Math.floor(progress * data.length));
-          if (index !== appliedRef.current) {
-            apply(data[index]);
-            appliedRef.current = index;
+          // Blend two neighbouring frames so the motion is smooth at 60 fps.
+          const pos = progress * (data.length - 1);
+          const lo = Math.floor(pos);
+          const hi = Math.min(data.length - 1, lo + 1);
+          const t = pos - lo;
+          const a = data[lo];
+          const b = data[hi];
+          const mixed = new Array<number>(a.length);
+          for (let i = 0; i < a.length; i += 1) {
+            const av = a[i];
+            const bv = b[i] ?? av;
+            mixed[i] = av + (bv - av) * t;
           }
+          target = mixed;
+          alpha = 1 - Math.exp(-dt / 32);
           if (progress >= 1) {
             playingRef.current = false;
             finishRef.current?.();
           }
-        } else if (appliedRef.current === -1) {
+        } else if (clockRef.current < duration) {
+          // Paused mid-way (avatar studio): show the frame at the clock.
           const index = Math.min(data.length - 1, Math.floor((clockRef.current / duration) * data.length));
-          apply(data[index]);
-          appliedRef.current = index;
+          target = data[index];
         }
       }
+      // Nothing playing: breathing and both hands resting, like a person.
+      if (!target) target = idleFrame(time);
+      show(target, alpha);
+
+      // How much the hands move right now: drives face and head expression.
+      if (previous) {
+        const moved = Math.hypot(
+          current[18] - previous[18],
+          current[19] - previous[19],
+          current[60] - previous[60],
+          current[61] - previous[61],
+        );
+        const level = Math.min(1, moved / (dt / 1000) / 1.5);
+        activity += (level - activity) * Math.min(1, dt / 150);
+      }
+      previous = current.slice();
+
+      // Face: eyebrows lift with the gesture, the mouth moves as if speaking,
+      // the cheeks lift a little and the eyes blink now and then.
+      const browLift = 0.004 + activity * 0.022 + Math.sin(time * 1.6) * 0.0015;
+      browL.position.y = 0.06 + browLift;
+      browR.position.y = 0.06 + browLift;
+      browL.rotation.z = -0.12 - activity * 0.14;
+      browR.rotation.z = 0.12 + activity * 0.14;
+      const talk = activity * Math.max(0, Math.sin(time * 13));
+      mouth.scale.set(1 + activity * 0.25, 1 + talk * 1.4 + activity * 0.25, 1);
+      mouth.position.y = -0.085 - activity * 0.004;
+      cheeks.forEach((cheek) => {
+        cheek.position.y = -0.03 + activity * 0.012;
+      });
+      const blinkCycle = time % 4.3;
+      const blink = blinkCycle > 4.06 ? Math.max(0, 1 - Math.abs(blinkCycle - 4.14) / 0.07) : 0;
+      eyeParts.forEach((part) => {
+        part.mesh.scale.y = part.baseY * (1 - blink * 0.9);
+      });
+
+      // Head: gentle nod while signing and a look toward the moving hands.
+      head.rotation.x = Math.sin(time * 1.3) * 0.025 + activity * Math.sin(time * 6.5) * 0.03;
+      const handsX = (current[18] + current[60]) / 2;
+      head.rotation.y += THREE.MathUtils.clamp(-handsX * 0.12, -0.2, 0.2);
 
       // Camera follows the selected view smoothly.
       const targetDeg = angleRef.current === "front" ? 0 : angleRef.current === "quarter" ? 26 : 52;
@@ -560,7 +634,7 @@ export function HumanoidAvatar({
       renderer.render(scene, camera);
       raf = requestAnimationFrame(loop);
     };
-    apply(neutralFrame());
+    apply(idleFrame(0));
     raf = requestAnimationFrame(loop);
 
     const resize = () => {

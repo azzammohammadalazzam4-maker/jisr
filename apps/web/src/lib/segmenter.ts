@@ -60,8 +60,8 @@ export class SignSegmenter {
   push(frame: number[], now: number): SegmenterEvent {
     const energy = this.energy(frame);
     const threshold = this.threshold;
-    const quietMs = this.options.quietMs ?? 380;
-    const minFrames = this.options.minFrames ?? 8;
+    const quietMs = this.options.quietMs ?? 320;
+    const minFrames = this.options.minFrames ?? 6;
     const maxFrames = this.options.maxFrames ?? 150;
 
     if (energy > threshold) {
