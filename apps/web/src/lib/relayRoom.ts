@@ -28,6 +28,165 @@ function randomId(length: number): string {
   return out;
 }
 
+// Lobby: a device that picks a side with no room yet leaves a short note so the
+// other device can join it without scanning the barcode.
+const LOBBY = "jisr/v1/lobby";
+const LOBBY_TTL = 60000;
+
+type LobbyNote = { mode?: string; ts?: number };
+
+function connectAny(timeoutPerBroker = 5000): Promise<mqtt.MqttClient> {
+  return new Promise((resolve, reject) => {
+    let index = 0;
+    const tryNext = () => {
+      if (index >= BROKERS.length) {
+        reject(new Error("no broker"));
+        return;
+      }
+      const url = BROKERS[index];
+      index += 1;
+      let done = false;
+      const c = mqtt.connect(url, {
+        clientId: `jisr_lobby_${randomId(8)}`,
+        clean: true,
+        keepalive: 30,
+        reconnectPeriod: 0,
+        connectTimeout: timeoutPerBroker,
+        protocolVersion: 4,
+      });
+      const timer = window.setTimeout(() => {
+        if (done) return;
+        done = true;
+        try {
+          c.end(true);
+        } catch {
+          /* ignore */
+        }
+        tryNext();
+      }, timeoutPerBroker + 500);
+      c.once("connect", () => {
+        if (done) return;
+        done = true;
+        window.clearTimeout(timer);
+        c.on("error", () => {
+          /* a lobby socket must never throw after it is open */
+        });
+        resolve(c);
+      });
+      c.once("error", () => {
+        window.clearTimeout(timer);
+        if (done) return;
+        done = true;
+        try {
+          c.end(true);
+        } catch {
+          /* ignore */
+        }
+        tryNext();
+      });
+    };
+    tryNext();
+  });
+}
+
+/** Leave a note for 60 s: "I chose this side and my room is this one". */
+export async function publishWaiting(room: string, mode: Mode): Promise<void> {
+  let client: mqtt.MqttClient | null = null;
+  try {
+    client = await connectAny();
+    const topic = `${LOBBY}/${room.toUpperCase()}`;
+    const body = JSON.stringify({ mode, ts: Date.now() });
+    await new Promise<void>((resolve) => {
+      const timer = window.setTimeout(resolve, 1500);
+      client?.publish(topic, body, { qos: 0, retain: true }, () => {
+        window.clearTimeout(timer);
+        resolve();
+      });
+    });
+    window.setTimeout(() => {
+      try {
+        client?.end(true);
+      } catch {
+        /* ignore */
+      }
+    }, 400);
+  } catch {
+    try {
+      client?.end(true);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+/**
+ * Look for a device that is waiting in the lobby. `avoid` skips notes of that
+ * side (pass the side we are about to take, so two "deaf" devices never meet).
+ * Pass null to take any waiting side. Returns the waiting room and its side.
+ */
+export async function findWaiting(
+  avoid: Mode | null,
+  ownRoom: string,
+): Promise<{ room: string; mode: Mode } | null> {
+  let client: mqtt.MqttClient | null = null;
+  try {
+    client = await connectAny();
+    const mine = ownRoom.toUpperCase();
+    const found = await new Promise<{ room: string; mode: Mode; ts: number } | null>((resolve) => {
+      let best: { room: string; mode: Mode; ts: number } | null = null;
+      const onMessage = (topic: string, payload: { toString: () => string }) => {
+        const txt = payload.toString();
+        if (!txt) {
+          if (best && topic === `${LOBBY}/${best.room}`) best = null;
+          return;
+        }
+        let note: LobbyNote;
+        try {
+          note = JSON.parse(txt) as LobbyNote;
+        } catch {
+          return;
+        }
+        const room = topic.slice(LOBBY.length + 1).toUpperCase();
+        if (!room || room === mine) return;
+        if (note.mode !== "deaf" && note.mode !== "hearing") return;
+        if (avoid && note.mode === avoid) return;
+        if (typeof note.ts !== "number" || Date.now() - note.ts > LOBBY_TTL) return;
+        if (!best || note.ts > best.ts) best = { room, mode: note.mode, ts: note.ts };
+      };
+      const finish = () => {
+        client?.removeListener("message", onMessage);
+        resolve(best);
+      };
+      window.setTimeout(finish, 2200);
+      client?.on("message", onMessage);
+      client?.subscribe(`${LOBBY}/+`, { qos: 0 }, () => {
+        /* retained notes arrive right after subscribing */
+      });
+    });
+    if (found) {
+      // Take the note off the lobby so a third device does not join the same room.
+      await new Promise<void>((resolve) => {
+        const timer = window.setTimeout(resolve, 1200);
+        client?.publish(`${LOBBY}/${found.room}`, "", { qos: 0, retain: true }, () => {
+          window.clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+    return found ? { room: found.room, mode: found.mode } : null;
+  } catch {
+    return null;
+  } finally {
+    window.setTimeout(() => {
+      try {
+        client?.end(true);
+      } catch {
+        /* ignore */
+      }
+    }, 300);
+  }
+}
+
 export function connectRelay(
   code: string,
   role: Mode | "guest",

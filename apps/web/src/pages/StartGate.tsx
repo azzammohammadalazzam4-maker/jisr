@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import qrcode from "qrcode-generator";
 import { api } from "../lib/api";
 import { usesRelay } from "../lib/room";
+import { findWaiting, publishWaiting } from "../lib/relayRoom";
 import type { ShareInfo } from "../lib/types";
 import type { Mode } from "./ModeScreen";
 
 type Props = {
-  onPick: (mode: Mode, room: string) => void;
+  onPick: (mode: Mode, room: string, note?: string) => void;
   onNavigate?: (target: "dictionary" | "text") => void;
   initialRoom?: string;
 };
@@ -37,6 +38,34 @@ function localCode(): string {
 export function StartGate({ onPick, onNavigate, initialRoom }: Props) {
   const [share, setShare] = useState<ShareInfo | null>(null);
   const [room, setRoom] = useState((initialRoom ?? "").toUpperCase());
+  const [joining, setJoining] = useState<Mode | null>(null);
+  const autoTriedRef = useRef(false);
+
+  // No barcode: when the other device is already waiting in the lobby, enter
+  // its room on the free side by itself as soon as this page opens.
+  useEffect(() => {
+    if (initialRoom || !usesRelay() || !room || autoTriedRef.current) return;
+    autoTriedRef.current = true;
+    let cancelled = false;
+    findWaiting(null, room)
+      .then((hit) => {
+        if (!hit || cancelled) return;
+        const mine: Mode = hit.mode === "deaf" ? "hearing" : "deaf";
+        onPick(
+          mine,
+          hit.room,
+          `الطرف الآخر اختار «${hit.mode === "deaf" ? "أنا أصمّ" : "أتكلّم بلغة الصم"}»، فدخلتَ تلقائياً كـ${mine === "deaf" ? "أصمّ" : "سامع"}.`,
+        );
+      })
+      .catch(() => {
+        /* no lobby: stay on this page */
+      });
+    return () => {
+      cancelled = true;
+    };
+    // onPick is stable enough; the room is set once
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialRoom, room]);
 
   useEffect(() => {
     api
@@ -66,6 +95,34 @@ export function StartGate({ onPick, onNavigate, initialRoom }: Props) {
       });
   }, []);
 
+  /**
+   * Public site with no scan: look for the other device that already picked the
+   * opposite side. When one waits, join its room; otherwise leave our room.
+   */
+  const pickSide = async (mode: Mode) => {
+    if (joining) return;
+    if (initialRoom || !usesRelay() || !room) {
+      onPick(mode, room);
+      return;
+    }
+    setJoining(mode);
+    let code = room;
+    let note: string | undefined;
+    try {
+      const partner = await findWaiting(mode, room);
+      if (partner) {
+        code = partner.room;
+        note = "دخلت مع الطرف الآخر الذي ينتظر. اكتبا مباشرة.";
+      } else {
+        await publishWaiting(room, mode);
+      }
+    } catch {
+      /* the lobby is a shortcut only: the barcode still works */
+    }
+    setJoining(null);
+    onPick(mode, code, note);
+  };
+
   const base =
     share?.url ??
     (typeof window !== "undefined"
@@ -91,10 +148,10 @@ export function StartGate({ onPick, onNavigate, initialRoom }: Props) {
       <div className="gate-head">
         <p className="eyebrow">منصة تواصل ثنائية الاتجاه · جهاز لكل شخص</p>
         <h1>{initialRoom ? `أنت في غرفة ${room}` : "اختر طرف المحادثة"}</h1>
-        <p className="sub">
+                  <p className="sub">
           {initialRoom
             ? "اختر طرفك، وسيتصل جهازك بالطرف الآخر في نفس الغرفة تلقائياً."
-            : "امسح الباركود بجوال الطرف الثاني، أو اختر طرفك على هذا الجهاز. كلامكما ينتقل بين الجهازين."}
+            : "افتح الموقع على جهاز الطرف الثاني، واضغطا زرّين مختلفين (أنا أصمّ / أتكلّم بلغة الصم) فيتصل الجهازان وحدهما. أو امسح الباركود."}
         </p>
       </div>
 
@@ -141,14 +198,17 @@ export function StartGate({ onPick, onNavigate, initialRoom }: Props) {
             key={option.mode}
             type="button"
             className="gate-card"
-            onClick={() => onPick(option.mode, room)}
+            onClick={() => void pickSide(option.mode)}
+            disabled={joining !== null}
           >
             <span className="gate-icon" aria-hidden>
               {option.glyph}
             </span>
             <strong>{option.title}</strong>
             <span className="gate-body">{option.body}</span>
-            <span className="gate-go">ابدأ ←</span>
+            <span className="gate-go">
+              {joining === option.mode ? "يتصل بالطرف الآخر…" : "ابدأ ←"}
+            </span>
           </button>
         ))}
       </div>

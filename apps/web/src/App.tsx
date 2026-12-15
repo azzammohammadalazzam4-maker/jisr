@@ -67,9 +67,9 @@ export default function App() {
     return `http://localhost${port}/${window.location.search}`;
   };
 
-  const pickMode = (mode: Mode, code: string) => {
+  const pickMode = (mode: Mode, code: string, note = "") => {
     pickedRef.current = true;
-    setAutoNote("");
+    setAutoNote(note);
     setRoom(code);
     setPage(mode);
   };
