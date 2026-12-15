@@ -213,6 +213,74 @@ export async function findWaiting(
   }
 }
 
+/**
+ * Stay in the lobby and call `onHit` as soon as another device picks a side,
+ * no matter which device opened the site first. Returns a stop function.
+ */
+export function watchLobby(
+  avoid: Mode | null,
+  ownRoom: string,
+  onHit: (room: string, mode: Mode) => void,
+): () => void {
+  let client: mqtt.MqttClient | null = null;
+  let closed = false;
+  let found = false;
+  const mine = ownRoom.toUpperCase();
+  const onMessage = (topic: string, payload: { toString: () => string }) => {
+    if (closed || found) return;
+    const txt = payload.toString();
+    if (!txt) return;
+    let note: LobbyNote;
+    try {
+      note = JSON.parse(txt) as LobbyNote;
+    } catch {
+      return;
+    }
+    const room = topic.slice(LOBBY.length + 1).toUpperCase();
+    if (!room || room === mine) return;
+    if (note.mode !== "deaf" && note.mode !== "hearing") return;
+    if (avoid && note.mode === avoid) return;
+    if (typeof note.ts !== "number" || Date.now() - note.ts > LOBBY_TTL) return;
+    found = true;
+    client?.removeListener("message", onMessage);
+    // Take the note off the lobby so a third device does not join the same room.
+    client?.publish(`${LOBBY}/${room}`, "", { qos: 0, retain: true });
+    onHit(room, note.mode);
+  };
+  connectAny()
+    .then((c) => {
+      if (closed || found) {
+        try {
+          c.end(true);
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
+      client = c;
+      c.on("message", onMessage);
+      c.subscribe(`${LOBBY}/+`, { qos: 0 }, () => {
+        /* retained notes arrive right after subscribing */
+      });
+    })
+    .catch(() => {
+      /* no lobby */
+    });
+  return () => {
+    closed = true;
+    client?.removeListener("message", onMessage);
+    const old = client;
+    client = null;
+    window.setTimeout(() => {
+      try {
+        old?.end(true);
+      } catch {
+        /* ignore */
+      }
+    }, 200);
+  };
+}
+
 export function connectRelay(
   code: string,
   role: Mode | "guest",

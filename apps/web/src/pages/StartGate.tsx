@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import qrcode from "qrcode-generator";
 import { api } from "../lib/api";
 import { usesRelay } from "../lib/room";
-import { findWaiting, publishWaiting } from "../lib/relayRoom";
+import { findWaiting, publishWaiting, watchLobby } from "../lib/relayRoom";
 import type { ShareInfo } from "../lib/types";
 import type { Mode } from "./ModeScreen";
 
@@ -39,30 +39,19 @@ export function StartGate({ onPick, onNavigate, initialRoom }: Props) {
   const [share, setShare] = useState<ShareInfo | null>(null);
   const [room, setRoom] = useState((initialRoom ?? "").toUpperCase());
   const [joining, setJoining] = useState<Mode | null>(null);
-  const autoTriedRef = useRef(false);
 
-  // No barcode: when the other device is already waiting in the lobby, enter
-  // its room on the free side by itself as soon as this page opens.
+  // No barcode: stay in the lobby and enter the other device's room on the free
+  // side the moment it picks a side, whichever device opened first.
   useEffect(() => {
-    if (initialRoom || !usesRelay() || !room || autoTriedRef.current) return;
-    autoTriedRef.current = true;
-    let cancelled = false;
-    findWaiting(null, room)
-      .then((hit) => {
-        if (!hit || cancelled) return;
-        const mine: Mode = hit.mode === "deaf" ? "hearing" : "deaf";
-        onPick(
-          mine,
-          hit.room,
-          `الطرف الآخر اختار «${hit.mode === "deaf" ? "أنا أصمّ" : "أتكلّم بلغة الصم"}»، فدخلتَ تلقائياً كـ${mine === "deaf" ? "أصمّ" : "سامع"}.`,
-        );
-      })
-      .catch(() => {
-        /* no lobby: stay on this page */
-      });
-    return () => {
-      cancelled = true;
-    };
+    if (initialRoom || !usesRelay() || !room) return;
+    return watchLobby(null, room, (hitRoom, hitMode) => {
+      const mine: Mode = hitMode === "deaf" ? "hearing" : "deaf";
+      onPick(
+        mine,
+        hitRoom,
+        `الطرف الآخر اختار «${hitMode === "deaf" ? "أنا أصمّ" : "أتكلّم بلغة الصم"}»، فدخلتَ تلقائياً كـ${mine === "deaf" ? "أصمّ" : "سامع"}.`,
+      );
+    });
     // onPick is stable enough; the room is set once
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialRoom, room]);
