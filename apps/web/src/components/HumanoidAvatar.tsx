@@ -485,8 +485,8 @@ export function HumanoidAvatar({
       const rightHas = presence[2] > 0.5;
       // A hand the camera did not see still stays on the arm, relaxed at the
       // wrist, instead of vanishing for a frame.
-      const leftRest = handPoints(RELAXED_HAND.curls, 1, 165, { x: body[5].x, y: body[5].y }, 1.25);
-      const rightRest = handPoints(RELAXED_HAND.curls, 1, -165, { x: body[6].x, y: body[6].y }, 1.25);
+      const leftRest = handPoints(RELAXED_HAND.curls, 1, 170, { x: body[5].x, y: body[5].y }, 1.25);
+      const rightRest = handPoints(RELAXED_HAND.curls, 1, -170, { x: body[6].x, y: body[6].y }, 1.25);
       const leftWrist = toV(leftHas ? { x: frame[18], y: frame[19] } : body[5], 0.42);
       const rightWrist = toV(rightHas ? { x: frame[60], y: frame[61] } : body[6], 0.46);
 
