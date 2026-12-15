@@ -33,6 +33,7 @@ export type Frame = {
 let handLandmarker: HandLandmarker | null = null;
 let poseLandmarker: PoseLandmarker | null = null;
 let faceLandmarker: FaceLandmarker | null = null;
+let lastHandTs = 0;
 let lastPoseTs = 0;
 let lastFaceTs = 0;
 let lastFace: FaceRead | null = null;
@@ -221,7 +222,11 @@ export function detect(video: HTMLVideoElement, ts: number): Frame | null {
   if (!handLandmarker) return null;
   if (video.readyState < 2 || video.videoWidth === 0) return null;
 
-  const handResult = handLandmarker.detectForVideo(video, ts);
+  // Every model gets a stamp that only grows: a stamp that goes back breaks
+  // the landmark graph until the page reloads.
+  const handTs = Math.max(ts, lastHandTs + 1);
+  lastHandTs = handTs;
+  const handResult = handLandmarker.detectForVideo(video, handTs);
   let poseResult: { landmarks?: Point[][] } = {};
   if (poseLandmarker) {
     const poseTs = Math.max(ts, lastPoseTs + 1);

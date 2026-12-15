@@ -76,15 +76,21 @@ export function Camera({ active, onFrame, onStatus, label }: Props) {
     }
 
     // Models run at most ~18 times a second: three of them per frame is heavy.
+    // Every stamp uses one clock and only grows: the landmark graph breaks if a
+    // timestamp goes back (that is what mixing two clocks did).
     let lastRun = 0;
     let lastTick = 0;
-    const analyse = (now: number) => {
+    let lastStamp = 0;
+    const analyse = () => {
       const video = videoRef.current;
       const canvas = canvasRef.current;
+      const now = performance.now();
       if (video && canvas && readyRef.current && isVisionReady() && now - lastRun > 55) {
         lastRun = now;
+        const stamp = now > lastStamp ? now : lastStamp + 1;
+        lastStamp = stamp;
         try {
-          const frame = detect(video, now);
+          const frame = detect(video, stamp);
           if (frame) {
             drawOverlay(canvas, frame);
             frameHandler.current?.(frame);
@@ -95,16 +101,16 @@ export function Camera({ active, onFrame, onStatus, label }: Props) {
       }
     };
 
-    const loop = (now: number) => {
-      lastTick = now;
-      analyse(now);
+    const loop = () => {
+      lastTick = performance.now();
+      analyse();
       rafRef.current = requestAnimationFrame(loop);
     };
 
     // Some windows stop requestAnimationFrame (minimised or covered): a slow
     // timer keeps the reading alive instead of freezing the camera.
     timer = window.setInterval(() => {
-      if (Date.now() - lastTick > 400) analyse(Date.now());
+      if (performance.now() - lastTick > 400) analyse();
     }, 200);
 
     (async () => {
