@@ -164,34 +164,58 @@ export function HumanoidAvatar({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setClearColor(0x000000, 0);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.1;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     mount.appendChild(renderer.domElement);
 
-    scene.add(new THREE.HemisphereLight(0xf2f8ff, 0x1a2633, 1.15));
-    const key = new THREE.DirectionalLight(0xfff4e2, 2.1);
+    scene.add(new THREE.HemisphereLight(0xf2f8ff, 0x1a2633, 1.05));
+    const key = new THREE.DirectionalLight(0xfff4e2, 2.2);
     key.position.set(2.6, 4.2, 4.4);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.camera.left = -1.6;
+    key.shadow.camera.right = 1.6;
+    key.shadow.camera.top = 2.2;
+    key.shadow.camera.bottom = -1.8;
+    key.shadow.camera.near = 0.5;
+    key.shadow.camera.far = 14;
+    key.shadow.bias = -0.0006;
+    key.shadow.radius = 4;
     scene.add(key);
-    const rim = new THREE.DirectionalLight(0x69e6ff, 1.1);
+    const rim = new THREE.DirectionalLight(0x69e6ff, 1.15);
     rim.position.set(-3.4, 1.2, -2.6);
     scene.add(rim);
-    const fill = new THREE.DirectionalLight(0xcfe4ff, 0.5);
+    const fill = new THREE.DirectionalLight(0xcfe4ff, 0.55);
     fill.position.set(-2, -1.5, 3);
     scene.add(fill);
+
+    // Soft floor shadow so the figure stands in a space, not in a void.
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(1.9, 48),
+      new THREE.ShadowMaterial({ opacity: 0.24 }),
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -1.62;
+    floor.receiveShadow = true;
+    scene.add(floor);
 
     const avatar = new THREE.Group();
     scene.add(avatar);
 
-    const skinMat = flatMaterial(SKIN, 0.72);
-    const skinDarkMat = flatMaterial(SKIN_DARK, 0.8);
-    const shirtMat = flatMaterial(SHIRT, 0.92);
-    const shirtDarkMat = flatMaterial(SHIRT_DARK, 0.95);
-    const trousersMat = flatMaterial(TROUSERS, 0.96);
-    const hairMat = flatMaterial(HAIR, 0.72);
+    const skinMat = flatMaterial(SKIN, 0.58);
+    const skinDarkMat = flatMaterial(SKIN_DARK, 0.68);
+    const shirtMat = flatMaterial(SHIRT, 0.86);
+    const shirtDarkMat = flatMaterial(SHIRT_DARK, 0.92);
+    const trousersMat = flatMaterial(TROUSERS, 0.92);
+    const hairMat = flatMaterial(HAIR, 0.62);
     const goldMat = new THREE.MeshStandardMaterial({ color: GOLD, roughness: 0.32, metalness: 0.75 });
-    const eyeMat = flatMaterial(EYE, 0.35);
-    const lipMat = flatMaterial(LIP, 0.6);
+    const eyeMat = flatMaterial(EYE, 0.3);
+    const whiteMat = flatMaterial(0xf3ede7, 0.35);
+    const lipMat = flatMaterial(LIP, 0.55);
+    const buttonMat = flatMaterial(0xd7e2ec, 0.45);
 
-    const cylinderGeo = new THREE.CylinderGeometry(1, 1, 1, 20);
+    const cylinderGeo = new THREE.CylinderGeometry(1, 1, 1, 24);
     const torsoGeo = new THREE.CylinderGeometry(1, 0.74, 1, 28);
 
     // Torso: tapered, shoulder-width at the top and narrower at the waist.
@@ -232,6 +256,17 @@ export function HumanoidAvatar({
     const pin = new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 10), goldMat);
     avatar.add(pin);
 
+    // Shirt front: a placket line and three buttons, like a simple shirt.
+    const placket = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.62, 0.014), shirtDarkMat);
+    avatar.add(placket);
+    const buttonGeo = new THREE.SphereGeometry(0.015, 12, 10);
+    const buttons = [0, 1, 2].map(() => {
+      const button = new THREE.Mesh(buttonGeo, buttonMat);
+      button.scale.set(1, 1, 0.5);
+      avatar.add(button);
+      return button;
+    });
+
     // Head group: skull, face features, hair cap and bun.
     const head = new THREE.Group();
     avatar.add(head);
@@ -255,6 +290,35 @@ export function HumanoidAvatar({
     eyeL.position.set(0.072, 0.015, 0.168);
     eyeR.position.set(-0.072, 0.015, 0.168);
     head.add(eyeL, eyeR);
+
+    // White of the eye, iris and a small light dot: the face reads at a glance.
+    const scleraGeo = new THREE.SphereGeometry(0.03, 16, 12);
+    const irisGeo = new THREE.SphereGeometry(0.018, 14, 10);
+    const glintGeo = new THREE.SphereGeometry(0.006, 8, 6);
+    for (const side of [1, -1]) {
+      const sclera = new THREE.Mesh(scleraGeo, whiteMat);
+      sclera.position.set(0.072 * side, 0.015, 0.158);
+      sclera.scale.set(1, 0.92, 0.6);
+      const iris = new THREE.Mesh(irisGeo, eyeMat);
+      iris.position.set(0.072 * side, 0.015, 0.171);
+      iris.scale.set(1, 1, 0.45);
+      const glint = new THREE.Mesh(glintGeo, whiteMat);
+      glint.position.set(0.072 * side + 0.006, 0.022, 0.178);
+      head.add(sclera, iris, glint);
+    }
+
+    // Subtle cheek and chin shading gives the face more depth.
+    const cheekGeo = new THREE.SphereGeometry(0.05, 14, 12);
+    for (const side of [1, -1]) {
+      const cheek = new THREE.Mesh(cheekGeo, skinDarkMat);
+      cheek.position.set(0.088 * side, -0.03, 0.146);
+      cheek.scale.set(1, 0.85, 0.55);
+      head.add(cheek);
+    }
+    const chin = new THREE.Mesh(new THREE.SphereGeometry(0.062, 14, 12), skinMat);
+    chin.position.set(0, -0.125, 0.13);
+    chin.scale.set(1, 0.8, 0.8);
+    head.add(chin);
 
     const browGeo = new THREE.BoxGeometry(0.06, 0.011, 0.012);
     const browL = new THREE.Mesh(browGeo, hairMat);
@@ -284,7 +348,7 @@ export function HumanoidAvatar({
     head.add(earL, earR);
 
     // Hands.
-    const jointGeo = new THREE.SphereGeometry(0.019, 10, 8);
+    const jointGeo = new THREE.SphereGeometry(0.021, 12, 10);
     const buildHand = (): HandRig => {
       const group = new THREE.Group();
       avatar.add(group);
@@ -300,13 +364,18 @@ export function HumanoidAvatar({
         group.add(bone);
         bones.push(bone);
       }
-      const palm = new THREE.Mesh(cylinderGeo, skinDarkMat);
+      const palm = new THREE.Mesh(cylinderGeo, skinMat);
       group.add(palm);
       return { group, joints, bones, palm };
     };
 
     const handL = buildHand();
     const handR = buildHand();
+
+    // Every part casts a soft shadow on the floor plane.
+    avatar.traverse((object) => {
+      if (object instanceof THREE.Mesh) object.castShadow = true;
+    });
 
     const runtime: Runtime = {
       avatar,
@@ -349,7 +418,7 @@ export function HumanoidAvatar({
         if (vecs[i]) joint.position.copy(vecs[i]);
       });
       HAND_BONES.forEach(([a, b], i) => {
-        placeSegment(rig.bones[i], vecs[a], vecs[b], 0.017);
+        placeSegment(rig.bones[i], vecs[a], vecs[b], 0.0195);
       });
       // Palm spans wrist (0) to middle-finger MCP (9), flattened front-to-back.
       const wrist = vecs[0];
@@ -360,7 +429,7 @@ export function HumanoidAvatar({
       if (rig.palm.visible) {
         rig.palm.position.copy(wrist).addScaledVector(dir, 0.5);
         rig.palm.quaternion.setFromUnitVectors(UP, dir.clone().normalize());
-        rig.palm.scale.set(0.062, length, 0.034);
+        rig.palm.scale.set(0.068, length, 0.038);
       }
     };
 
@@ -424,7 +493,11 @@ export function HumanoidAvatar({
       elbowL.position.copy(elbL);
       elbowR.position.copy(elbR);
 
-      pin.position.set(0, shoulderMid.y - 0.42, 0.305);
+      pin.position.set(0.11, shoulderMid.y - 0.2, 0.3);
+      placket.position.set(0, shoulderMid.y - 0.34, 0.302);
+      buttons.forEach((button, index) => {
+        button.position.set(0, shoulderMid.y - 0.18 - index * 0.18, 0.312);
+      });
 
       const leftPoints: { x: number; y: number }[] = [];
       const rightPoints: { x: number; y: number }[] = [];

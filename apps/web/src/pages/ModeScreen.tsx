@@ -50,6 +50,10 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [partner, setPartner] = useState("");
+  // What this device just said or read from the camera: shown big for a while.
+  const [ownLine, setOwnLine] = useState("");
+  const ownTimerRef = useRef<number | null>(null);
+  const quickRef = useRef<HTMLInputElement | null>(null);
   const [members, setMembers] = useState(0);
   const [wire, setWire] = useState<"idle" | "connecting" | "open" | "closed">("idle");
   const [face, setFace] = useState<FaceRead | null>(null);
@@ -104,6 +108,19 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
 
   useEffect(() => () => stopSpeaking(), []);
 
+  useEffect(
+    () => () => {
+      if (ownTimerRef.current) window.clearTimeout(ownTimerRef.current);
+    },
+    [],
+  );
+
+  const showOwn = useCallback((text: string) => {
+    setOwnLine(text);
+    if (ownTimerRef.current) window.clearTimeout(ownTimerRef.current);
+    ownTimerRef.current = window.setTimeout(() => setOwnLine(""), 4000);
+  }, []);
+
   const handleSegment = useCallback(
     async (frames: number[][]) => {
       if (busyRef.current) return;
@@ -124,11 +141,13 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
               ? "لم تُسجَّل إشارة بعد. اكتب الكلمة تحت الكاميرا واضغط «احفظ هذه الحركة» مرة واحدة، فتظهر الكلمة عند تكرار الحركة."
               : "إشارة غير معروفة. أعدها بوضوح، أو احفظها باسم من تحت الكاميرا.",
           );
+          quickRef.current?.focus();
           return;
         }
         setNotice(null);
         setSignLine(label);
         setSignLog((prev) => [...prev, label].slice(-8));
+        showOwn(label);
         linkRef.current?.send(label);
         if (settings.tts) void speak(label, settings.speechLang);
       } catch {
@@ -138,7 +157,7 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
         setBusy(false);
       }
     },
-    [settings.maxDistance, settings.speechLang, settings.tts],
+    [settings.maxDistance, settings.speechLang, settings.tts, showOwn],
   );
 
   const onFrame = useCallback(
@@ -164,6 +183,7 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
     if (!clean) return;
     setSpeechLine(clean);
     setSpeechLog((prev) => [...prev, clean].slice(-8));
+    showOwn(clean);
     linkRef.current?.send(clean);
     setTyping("");
     if (settings.tts) void speak(clean, settings.speechLang);
@@ -175,6 +195,7 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
     if (!clean) return;
     setSpeechLine(clean);
     setSpeechLog((prev) => [...prev, clean].slice(-8));
+    showOwn(clean);
     linkRef.current?.send(clean);
     setTyping("");
   };
@@ -241,6 +262,7 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
         const best = again.matches[0];
         setSignLine(best.arabic);
         setSignLog((prev) => [...prev, best.arabic].slice(-8));
+        showOwn(best.arabic);
         linkRef.current?.send(best.arabic);
         if (settings.tts) void speak(best.arabic, settings.speechLang);
       }
@@ -252,6 +274,7 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
       setQuickLabel("");
       setSignLine(label);
       setSignLog((prev) => [...prev, label].slice(-8));
+      showOwn(label);
       linkRef.current?.send(label);
       setNotice(`حفظت «${label}» على هذا الجهاز. كرر الحركة نفسها فتظهر الكلمة.`);
     } finally {
@@ -261,8 +284,8 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
 
   const speechAvailable = recognitionSupported();
   const linked = Boolean(room);
-  // Linked: the big screen shows the other person. Alone: it shows the local source.
-  const bigText = linked ? partner : mode === "deaf" ? interim || speechLine : signLine;
+  // Linked: big screen shows the other person, and briefly what this side just said.
+  const bigText = ownLine || (linked ? partner : mode === "deaf" ? interim || speechLine : signLine);
 
   // The avatar signs what the hearing person said.
   const heardText = (linked ? partner : speechLine).trim();
@@ -520,6 +543,7 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
 
           <div className="quick-save">
             <input
+              ref={quickRef}
               value={quickLabel}
               onChange={(event) => setQuickLabel(event.target.value)}
               onKeyDown={(event) => {
