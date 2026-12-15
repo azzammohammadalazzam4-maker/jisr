@@ -94,7 +94,7 @@ export function neutralPose(): Point[] {
     { x: 0.62, y: 0.5 }, // left elbow
     { x: -0.62, y: 0.5 }, // right elbow
     { x: 0.6, y: 1.0 }, // left wrist (resting)
-    { x: -0.12, y: 0.28 }, // right wrist (signing space)
+    { x: -0.6, y: 1.0 }, // right wrist (resting)
     { x: 0.3, y: 1.32 }, // left hip
     { x: -0.3, y: 1.32 }, // right hip
   ];
@@ -253,6 +253,22 @@ export function neutralFrame(): number[] {
  * Calm standing frame: both hands down, breathing and swaying a little.
  * The avatar uses it when it is not signing, so the figure looks alive.
  */
+export function restPose(): Point[] {
+  // Same stance as neutralPose(): arms at the sides, hips fixed, so a
+  // recorded or generated sign can start from the idle frame.
+  return [
+    { x: 0, y: -0.42 }, // nose
+    { x: 0.5, y: 0 }, // left shoulder
+    { x: -0.5, y: 0 }, // right shoulder
+    { x: 0.62, y: 0.52 }, // left elbow
+    { x: -0.62, y: 0.52 }, // right elbow
+    { x: 0.6, y: 1.0 }, // left wrist
+    { x: -0.6, y: 1.0 }, // right wrist
+    { x: 0.3, y: 1.32 }, // left hip
+    { x: -0.3, y: 1.32 }, // right hip
+  ];
+}
+
 export function idleFrame(time = 0): number[] {
   const pose = neutralPose();
   const breath = Math.sin(time * 1.5) * 0.006;

@@ -59,30 +59,34 @@ export class SignSegmenter {
 
   push(frame: number[], now: number): SegmenterEvent {
     const energy = this.energy(frame);
-    const threshold = this.threshold;
     const quietMs = this.options.quietMs ?? 320;
     const minFrames = this.options.minFrames ?? 6;
     const maxFrames = this.options.maxFrames ?? 150;
 
+    if (!this.prev) {
+      this.prev = frame;
+      return { kind: "idle" };
+    }
+
+    // The previous frame joins the sign: without it the first frame of the
+    // movement is lost and every word ends a little short.
+    if (!this.frames.length && !this.active) this.frames.push(this.prev);
+    this.prev = frame;
+
+    const threshold = this.threshold;
+
+    let event: SegmenterEvent = { kind: "idle" };
     if (energy > threshold) {
       if (!this.active) {
         this.active = true;
         this.startedAt = now;
-        this.frames = [];
       }
       this.lastMoveAt = now;
-    }
-
-    let event: SegmenterEvent = { kind: "idle" };
-    if (!this.active) {
-      this.prev = frame;
-      return event;
+      event = { kind: "active", energy };
     }
 
     this.frames.push(frame);
     if (this.frames.length > maxFrames) this.frames.shift();
-
-    if (energy > threshold) event = { kind: "active", energy };
 
     if (now - this.lastMoveAt > quietMs && this.frames.length >= minFrames) {
       const frames = this.frames;

@@ -8,6 +8,7 @@ import { SignSegmenter } from "../lib/segmenter";
 import { buildSignSequence, type SequenceSegment } from "../lib/signSequence";
 import { localComposeItems } from "../lib/localCompose";
 import { loadLocalSigns, localTemplates, recognizeLocal, saveLocalSign } from "../lib/localSigns";
+import { recognizeBuiltin } from "../lib/builtinSigns";
 import { recognitionSupported, speak, startListening, stopSpeaking, type MicState } from "../lib/speech";
 import { useSettings } from "../lib/settings";
 import type { FaceRead, Frame } from "../lib/vision";
@@ -140,12 +141,15 @@ export function ModeScreen({ mode, onExit, room = "", note }: Props) {
       try {
         // Works with the server, and on the public site without one.
         const local = recognizeLocal(frames, settings.maxDistance);
+        const builtin = recognizeBuiltin(frames, 0.7);
+        const bestLocal = local && (!builtin || local.distance <= builtin.distance) ? local : builtin;
         const result = await api.recognize(frames, settings.maxDistance, 3).catch(() => null);
         const apiBest = result && !result.unknown && result.matches.length > 0 ? result.matches[0] : null;
-        const label = apiBest?.arabic ?? local?.label ?? "";
+        const label = apiBest?.arabic ?? bestLocal?.label ?? "";
         if (!label) {
           setQuickLabel("");
-          const nothingSaved = loadLocalSigns().length === 0 && (!result || result.n_templates === 0);
+          const nothingSaved =
+            loadLocalSigns().length === 0 && (!result || result.n_templates === 0);
           setNotice(
             nothingSaved
               ? "لم تُسجَّل إشارة بعد. اكتب الكلمة تحت الكاميرا واضغط «احفظ هذه الحركة» مرة واحدة، فتظهر الكلمة عند تكرار الحركة."

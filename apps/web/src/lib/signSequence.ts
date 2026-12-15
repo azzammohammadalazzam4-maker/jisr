@@ -9,6 +9,7 @@
 
 import { buildBodySignFrames, bodySignFor } from "./bodySigns";
 import { buildWordFrames, resampleFrames } from "./letters";
+import { sanitizeFrames } from "./frameClean";
 import type { ComposeItem, Template } from "./types";
 
 const FRAME_MS = 1000 / 30;
@@ -29,6 +30,22 @@ export type BuiltSequence = {
   missing: string[];
 };
 
+export function sanitizeTemplates(templates: Template[]): Template[] {
+  const newest = new Map<number, Template>();
+  for (const template of templates) {
+    const current = newest.get(template.sign_id);
+    if (!current || template.id > current.id) {
+      newest.set(template.sign_id, {
+        ...template,
+        features: template.features?.length
+          ? sanitizeFrames(template.features)
+          : undefined,
+      });
+    }
+  }
+  return [...newest.values()];
+}
+
 function latestBySign(templates: Template[]): Map<number, Template> {
   const latest = new Map<number, Template>();
   for (const template of templates) {
@@ -43,7 +60,7 @@ export function buildSignSequence(
   items: ComposeItem[],
   templates: Template[],
 ): BuiltSequence {
-  const latest = latestBySign(templates);
+  const latest = latestBySign(sanitizeTemplates(templates));
   const frames: number[][] = [];
   const segments: SequenceSegment[] = [];
   const missing: string[] = [];

@@ -38,6 +38,9 @@ let lastPoseTs = 0;
 let lastFaceTs = 0;
 let lastFace: FaceRead | null = null;
 let lastPose: Point[] | null = null;
+// Light smoothing of the hand points: stops single-frame jumps from shaking
+// both the overlay and the recogniser, without noticeable lag.
+const handSmooth: { Left: Point[] | null; Right: Point[] | null } = { Left: null, Right: null };
 let loading: Promise<void> | null = null;
 
 async function withFallback<T>(make: (delegate: "GPU" | "CPU") => Promise<T>): Promise<T> {
@@ -143,6 +146,7 @@ export function buildFeatures(pose: Point[] | null, hands: HandResult[]): number
   let cx = 0.5;
   let cy = 0.5;
   let scale = 0.25;
+  const norm = (v: number): number => (v < -4 ? -4 : v > 4 ? 4 : v);
 
   if (pose && pose.length > 24) {
     const ls = pose[11];
@@ -150,13 +154,15 @@ export function buildFeatures(pose: Point[] | null, hands: HandResult[]): number
     if (ls && rs) {
       cx = (ls.x + rs.x) / 2;
       cy = (ls.y + rs.y) / 2;
-      scale = Math.hypot(ls.x - rs.x, ls.y - rs.y) || 0.25;
+      // A person turned sideways has a tiny shoulder span in the image. Clamp
+      // the scale so the normalised numbers can never explode.
+      scale = Math.min(0.6, Math.max(0.12, Math.hypot(ls.x - rs.x, ls.y - rs.y) || 0.25));
       out[102] = 1;
       POSE_IDX.forEach((idx, k) => {
         const p = pose[idx];
         if (!p) return;
-        out[k * 2] = (p.x - cx) / scale;
-        out[k * 2 + 1] = (p.y - cy) / scale;
+        out[k * 2] = norm((p.x - cx) / scale);
+        out[k * 2 + 1] = norm((p.y - cy) / scale);
       });
     }
   }
@@ -165,8 +171,8 @@ export function buildFeatures(pose: Point[] | null, hands: HandResult[]): number
     const offset = hand.label === "Left" ? 18 : 60;
     hand.points.forEach((p, i) => {
       const idx = offset + i * 2;
-      out[idx] = (p.x - cx) / scale;
-      out[idx + 1] = (p.y - cy) / scale;
+      out[idx] = norm((p.x - cx) / scale);
+      out[idx + 1] = norm((p.y - cy) / scale);
     });
     out[hand.label === "Left" ? 103 : 104] = 1;
   }
@@ -232,22 +238,42 @@ export function detect(video: HTMLVideoElement, ts: number): Frame | null {
   const handTs = Math.max(ts, lastHandTs + 1);
   lastHandTs = handTs;
   const handResult = handLandmarker.detectForVideo(video, handTs);
-  let pose: Point[] | null = lastPose;
+  const hands: HandResult[] = (handResult.landmarks ?? []).map((points, i) => {
+    const label = swapLabel(handResult.handedness?.[i]?.[0]?.categoryName ?? "Right");
+    const raw = points.map((p) => ({ x: p.x, y: p.y, z: p.z ?? 0 }));
+    const prev = handSmooth[label];
+    let pts = raw;
+    if (prev && prev.length === raw.length) {
+      pts = raw.map((p, k) => ({
+        x: prev[k].x + (p.x - prev[k].x) * 0.55,
+        y: prev[k].y + (p.y - prev[k].y) * 0.55,
+        z: prev[k].z + (p.z - prev[k].z) * 0.55,
+      }));
+    }
+    handSmooth[label] = pts;
+    return { label, points: pts };
+  });
+  // A hand that the camera did not see is cleared: the next frame starts a
+  // fresh smoothing, so it cannot freeze on the old position.
+  handSmooth.Left = hands.some((hand) => hand.label === "Left") ? handSmooth.Left : null;
+  handSmooth.Right = hands.some((hand) => hand.label === "Right") ? handSmooth.Right : null;
+
+  // The body model runs less often. Keep the last good body pose when it
+  // blinks: dropping it would normalise the hands in another space.
   if (poseLandmarker && ts - lastPoseTs > 110) {
     const poseTs = Math.max(ts, lastPoseTs + 1);
-    const poseResult = poseLandmarker.detectForVideo(video, poseTs);
     lastPoseTs = poseTs;
-    pose = (poseResult.landmarks?.[0] ?? null) as Point[] | null;
-    lastPose = pose;
+    try {
+      const poseResult = poseLandmarker.detectForVideo(video, poseTs);
+      const found = (poseResult.landmarks?.[0] ?? null) as Point[] | null;
+      if (found && found.length > 24) {
+        lastPose = found.map((p) => ({ x: p.x, y: p.y, z: p.z ?? 0 }));
+      }
+    } catch (error) {
+      console.warn("[jisr] pose read failed", error);
+    }
   }
-
-  const hands: HandResult[] = (handResult.landmarks ?? []).map((points, i) => {
-    const label = handResult.handedness?.[i]?.[0]?.categoryName ?? "Right";
-    return {
-      label: swapLabel(label),
-      points: points.map((p) => ({ x: p.x, y: p.y, z: p.z ?? 0 })),
-    };
-  });
+  const pose: Point[] | null = lastPose;
 
   // The face model is the heaviest one: run it a few times a second only.
   // A failure here must never stop the capture loop.
