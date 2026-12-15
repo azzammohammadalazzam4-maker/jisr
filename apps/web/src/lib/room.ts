@@ -1,5 +1,11 @@
 import type { Mode } from "../pages/ModeScreen";
 import { API_BASE } from "./api";
+import { connectRelay } from "./relayRoom";
+
+/** The static site (https, no API) has no server, so it pairs through a relay. */
+export function usesRelay(): boolean {
+  return !API_BASE && window.location.protocol === "https:";
+}
 
 export type RoomEvent =
   | { kind: "status"; status: "connecting" | "open" | "closed" }
@@ -24,6 +30,7 @@ export function connectRoom(
   role: Mode | "guest",
   onEvent: (event: RoomEvent) => void,
 ): RoomLink {
+  if (usesRelay()) return connectRelay(code, role, onEvent);
   let socket: WebSocket | null = null;
   let closed = false;
   let retry: number | undefined;

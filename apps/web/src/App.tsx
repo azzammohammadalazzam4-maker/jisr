@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./lib/api";
-import { connectRoom } from "./lib/room";
+import { connectRoom, usesRelay } from "./lib/room";
 import type { Health, Stats } from "./lib/types";
 import { Home } from "./pages/Home";
 import { LiveConversation } from "./pages/LiveConversation";
@@ -142,8 +142,8 @@ export default function App() {
         </nav>
 
         <div className="status-pills">
-          <span className={`pill ${health ? "pill-ok" : "pill-bad"}`}>
-            {health ? "الخادم متصل" : "الخادم غير متاح"}
+          <span className={`pill ${health || usesRelay() ? "pill-ok" : "pill-bad"}`}>
+            {health ? "الخادم متصل" : usesRelay() ? "الربط جاهز بلا خادم" : "الخادم غير متاح"}
           </span>
           <span className={`pill ${online ? "" : "pill-warn"}`}>{online ? "الإنترنت متاح" : "بلا إنترنت"}</span>
         </div>

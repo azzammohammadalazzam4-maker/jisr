@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import qrcode from "qrcode-generator";
 import { api } from "../lib/api";
+import { usesRelay } from "../lib/room";
 import type { ShareInfo } from "../lib/types";
 import type { Mode } from "./ModeScreen";
 
@@ -25,6 +26,13 @@ const OPTIONS: { mode: Mode; title: string; body: string; glyph: string }[] = [
   },
 ];
 
+function localCode(): string {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = new Uint8Array(6);
+  window.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+}
+
 /** First screen: a barcode (QR) that pairs two devices, then the two sides. */
 export function StartGate({ onPick, onNavigate, initialRoom }: Props) {
   const [share, setShare] = useState<ShareInfo | null>(null);
@@ -45,18 +53,25 @@ export function StartGate({ onPick, onNavigate, initialRoom }: Props) {
     api
       .newRoom()
       .then((result) => setRoom(result.room))
-      .catch(() => setRoom(""));
+      // The static site has no server: make the code here.
+      .catch(() => setRoom(usesRelay() ? localCode() : ""));
   }, [initialRoom]);
 
   const newRoom = useCallback(() => {
     api
       .newRoom()
       .then((result) => setRoom(result.room))
-      .catch(() => undefined);
+      .catch(() => {
+        if (usesRelay()) setRoom(localCode());
+      });
   }, []);
 
-  const base = share?.url ?? (typeof window !== "undefined" ? window.location.origin : "");
-  // Without the server there is no room, so there is no barcode to show.
+  const base =
+    share?.url ??
+    (typeof window !== "undefined"
+      ? `${window.location.origin}${import.meta.env.BASE_URL}`.replace(/\/$/, "")
+      : "");
+  // Without a server and without the relay there is no room, so no barcode.
   const link = room ? `${base}/?room=${room}` : "";
 
   const qrSvg = useMemo(() => {
